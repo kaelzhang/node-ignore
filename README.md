@@ -426,8 +426,9 @@ instead.
 ### `options.include`
 
 Pass a synchronous callback to enable `#!include:filename`. The callback
-receives the filename and returns its contents as a string, or `undefined`
-to skip it. The rules take effect at the position of the directive.
+receives the filename exactly as written after the colon, including spaces,
+and returns its contents as a string, or `undefined` to skip it. The rules
+take effect at the position of the directive.
 
 ```js
 const files = {'.gitignore': '*.log'}

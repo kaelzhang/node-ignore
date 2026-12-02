@@ -97,6 +97,43 @@ _test('include is optional and works with individual rules', t => {
   t.end()
 })
 
+_test('include preserves the filename after the colon', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return 'match'
+    }
+  }).add('#!include: rules with spaces  \r\n#!include:  \n#!include:')
+  t.same(calls, [' rules with spaces  ', '  '])
+  t.equal(ig.ignores('match'), true)
+  t.end()
+})
+
+_test('include reads an ordinary pattern once and keeps its mark', t => {
+  let reads = 0
+  const entry = {
+    get pattern () {
+      return ++ reads === 1 ? '*.log' : '*.tmp'
+    },
+    mark: 'source'
+  }
+  const ig = ignore({include: () => ''}).add(entry)
+  t.equal(reads, 1)
+  t.equal(ig.checkIgnore('file.log').rule.mark, 'source')
+  t.equal(ig.ignores('file.tmp'), false)
+  t.end()
+})
+
+_test('include keeps order across files and previous adds', t => {
+  const files = {first: '!keep.log\nonly.tmp', second: 'keep.log\n!only.tmp'}
+  const ig = ignore({include: name => files[name]}).add('*.log')
+  t.equal(ig.ignores('keep.log'), true)
+  ig.add('#!include:first\n#!include:second\n!keep.log')
+  t.same(ig.filter(['keep.log', 'only.tmp', 'other.log']), ['keep.log', 'only.tmp'])
+  t.end()
+})
+
 _test('a failed include leaves the previous rules and matching results intact', t => {
   const ig = ignore({
     include (filename) {
