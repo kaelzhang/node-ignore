@@ -63,6 +63,60 @@ _test('.add(<Ignore>)', t => {
   t.end()
 })
 
+_test('include expands one file at the directive position', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return '\uFEFF!inside.log\r\n*.tmp\r\n#!include:nested'
+    }
+  }).add('*.log\n#!include:shared rules\n!keep.tmp')
+
+  t.same(calls, ['shared rules'])
+  t.equal(ig.ignores('inside.log'), false)
+  t.equal(ig.ignores('keep.tmp'), false)
+  t.equal(ig.checkIgnore('other.tmp').rule.pattern, '*.tmp')
+  t.end()
+})
+
+_test('include is optional and works with individual rules', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return filename === 'missing' ? undefined : filename
+    }
+  })
+  const plain = ignore().add('#!include:off')
+  t.equal(plain.ignores('#!include:off'), false)
+
+  ig.add({pattern: '\uFEFF#!include:one', mark: '1'})
+  .add([plain, '#!include:two', '#!include:missing', '#!include:', '\\#!include:literal'])
+  t.same(calls, ['one', 'two', 'missing'])
+  t.same(ig.filter(['one', 'two', 'missing', '#!include:literal']), ['missing'])
+  t.end()
+})
+
+_test('a failed include leaves the previous rules and matching results intact', t => {
+  const ig = ignore({
+    include (filename) {
+      if (filename === 'missing') {
+        throw new Error('missing rules')
+      }
+      return '*.tmp'
+    }
+  }).add('original')
+
+  t.equal(ig.ignores('cached.tmp'), false)
+  t.throws(() => ig.add('!original\n#!include:shared\n#!include:missing'), /missing rules/)
+  t.equal(ig.ignores('original'), true)
+  t.equal(ig.ignores('cached.tmp'), false)
+  t.equal(ig.ignores('new.tmp'), false)
+  ig.add('#!include:shared')
+  t.equal(ig.ignores('cached.tmp'), true)
+  t.end()
+})
+
 _test('fixes babel class', t => {
   const {constructor} = ignore()
 

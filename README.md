@@ -423,6 +423,24 @@ instead.
 
 ## ignore(options)
 
+### `options.include`
+
+Pass a synchronous callback to enable `#!include:filename`. The callback
+receives the filename and returns its contents as a string, or `undefined`
+to skip it. The rules take effect at the position of the directive.
+
+```js
+const files = {'.gitignore': '*.log'}
+const ig = ignore({include: name => files[name]})
+  .add('#!include:.gitignore\n!keep.log')
+
+ig.ignores('debug.log') // true
+ig.ignores('keep.log')  // false
+```
+
+The caller controls how filenames are resolved and read. Expansion is one
+level deep. Without a callback, `#!include:` lines are ordinary comments.
+
 ### `options.ignorecase` since 4.0.0
 
 Similar to the `core.ignorecase` option of [git-config](https://git-scm.com/docs/git-config), `node-ignore` will be case insensitive if `options.ignorecase` is set to `true` (the default value), otherwise case sensitive.

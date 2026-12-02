@@ -19,6 +19,7 @@ const REGEX_ANCHORED_GLOBSTAR = /^\/\*{2,}$/
 const REGEX_REPLACE_LEADING_EXCAPED_EXCLAMATION = /^\\!/
 const REGEX_REPLACE_LEADING_EXCAPED_HASH = /^\\#/
 const REGEX_SPLITALL_CRLF = /\r?\n/g
+const REGEX_INCLUDE = /^#!include:([^\r\n]+)(?:\r?\n)*\r?$/
 
 // Invalid:
 // - /foo,
@@ -1263,16 +1264,25 @@ class RuleManager {
   }
 
   // @param {Array<string> | string | Ignore} pattern
-  add (pattern) {
-    this._added = false
-    this._split = isString(pattern)
-    this._stripBOM = !this._split || pattern[0] === BOM
-
-    makeArray(
-      this._split
+  add (pattern, resolveInclude) {
+    const split = isString(pattern)
+    const stripBOM = !split || pattern[0] === BOM
+    let entries = makeArray(
+      split
         ? splitPattern(pattern)
         : pattern
-    ).forEach(this._add, this)
+    )
+
+    // Resolve the entire input before changing rules or invalidating caches.
+    if (resolveInclude) {
+      entries = entries.map((entry, index) =>
+        resolveInclude(entry, stripBOM && !index))
+    }
+
+    this._added = false
+    this._split = split
+    this._stripBOM = stripBOM
+    entries.forEach(this._add, this)
 
     if (this._added) {
       this._literalRules = UNDEFINED
@@ -1461,11 +1471,32 @@ class Ignore {
   constructor ({
     ignorecase = true,
     ignoreCase = ignorecase,
-    allowRelativePaths = false
+    allowRelativePaths = false,
+    include
   } = {}) {
     define(this, KEY_IGNORE, true)
 
     this._rules = new RuleManager(ignoreCase)
+    if (include) {
+      this._resolveInclude = (entry, stripBOM) => {
+        const raw = isString(entry) ? entry : entry.pattern
+        if (!isString(raw) || entry[KEY_IGNORE]) {
+          return entry
+        }
+
+        const line = stripBOM && raw[0] === BOM ? raw.slice(1) : raw
+        const match = REGEX_INCLUDE.exec(line)
+        const filename = match && match[1].trim()
+        if (!filename) {
+          return entry
+        }
+
+        const contents = include(filename)
+        return isString(contents)
+          ? new Ignore({ignoreCase}).add(contents)
+          : entry
+      }
+    }
     this._strictPathCheck = !allowRelativePaths
     this._initCache()
   }
@@ -1479,7 +1510,7 @@ class Ignore {
   }
 
   add (pattern) {
-    if (this._rules.add(pattern)) {
+    if (this._rules.add(pattern, this._resolveInclude)) {
       // Some rules have just added to the ignore,
       //   making the behavior changed,
       //   so we need to re-initialize the result cache
