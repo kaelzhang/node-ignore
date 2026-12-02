@@ -63,6 +63,97 @@ _test('.add(<Ignore>)', t => {
   t.end()
 })
 
+_test('include expands one file at the directive position', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return '\uFEFF!inside.log\r\n*.tmp\r\n#!include:nested'
+    }
+  }).add('*.log\n#!include:shared rules\n!keep.tmp')
+
+  t.same(calls, ['shared rules'])
+  t.equal(ig.ignores('inside.log'), false)
+  t.equal(ig.ignores('keep.tmp'), false)
+  t.equal(ig.checkIgnore('other.tmp').rule.pattern, '*.tmp')
+  t.end()
+})
+
+_test('include is optional and works with individual rules', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return filename === 'missing' ? undefined : filename
+    }
+  })
+  const plain = ignore().add('#!include:off')
+  t.equal(plain.ignores('#!include:off'), false)
+
+  ig.add({pattern: '\uFEFF#!include:one', mark: '1'})
+  .add([plain, '#!include:two', '#!include:missing', '#!include:', '\\#!include:literal'])
+  t.same(calls, ['one', 'two', 'missing'])
+  t.same(ig.filter(['one', 'two', 'missing', '#!include:literal']), ['missing'])
+  t.end()
+})
+
+_test('include preserves the filename after the colon', t => {
+  const calls = []
+  const ig = ignore({
+    include (filename) {
+      calls.push(filename)
+      return 'match'
+    }
+  }).add('#!include: rules with spaces  \r\n#!include:  \n#!include:')
+  t.same(calls, [' rules with spaces  ', '  '])
+  t.equal(ig.ignores('match'), true)
+  t.end()
+})
+
+_test('include reads an ordinary pattern once and keeps its mark', t => {
+  let reads = 0
+  const entry = {
+    get pattern () {
+      return ++ reads === 1 ? '*.log' : '*.tmp'
+    },
+    mark: 'source'
+  }
+  const ig = ignore({include: () => ''}).add(entry)
+  t.equal(reads, 1)
+  t.equal(ig.checkIgnore('file.log').rule.mark, 'source')
+  t.equal(ig.ignores('file.tmp'), false)
+  t.end()
+})
+
+_test('include keeps order across files and previous adds', t => {
+  const files = {first: '!keep.log\nonly.tmp', second: 'keep.log\n!only.tmp'}
+  const ig = ignore({include: name => files[name]}).add('*.log')
+  t.equal(ig.ignores('keep.log'), true)
+  ig.add('#!include:first\n#!include:second\n!keep.log')
+  t.same(ig.filter(['keep.log', 'only.tmp', 'other.log']), ['keep.log', 'only.tmp'])
+  t.end()
+})
+
+_test('a failed include leaves the previous rules and matching results intact', t => {
+  const ig = ignore({
+    include (filename) {
+      if (filename === 'missing') {
+        throw new Error('missing rules')
+      }
+      return '*.tmp'
+    }
+  }).add('original')
+
+  t.equal(ig.ignores('cached.tmp'), false)
+  t.throws(() => ig.add('!original\n#!include:shared\n#!include:missing'), /missing rules/)
+  t.equal(ig.ignores('original'), true)
+  t.equal(ig.ignores('cached.tmp'), false)
+  t.equal(ig.ignores('new.tmp'), false)
+  ig.add('#!include:shared')
+  t.equal(ig.ignores('cached.tmp'), true)
+  t.end()
+})
+
 _test('fixes babel class', t => {
   const {constructor} = ignore()
 

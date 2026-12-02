@@ -75,6 +75,11 @@ ignore({
   allowRelativePaths: true
 })
 
+const withInclude = ignore({
+  include: filename => filename.toLowerCase() === 'shared' ? '*.log' : undefined
+}).add('#!include:shared')
+equal(withInclude.ignores('test.log'), true, 'include supplies ignore patterns')
+
 const ig7 = ignore()
 
 const params: PatternParams = {pattern: 'foo/*', mark: '10'}
@@ -124,7 +129,8 @@ const conditionalMarks = ['alpha', 'beta'].map((pattern, index) => ({
 const ig10 = ignore({
   ignorecase: undefined,
   ignoreCase: undefined,
-  allowRelativePaths: undefined
+  allowRelativePaths: undefined,
+  include: undefined
 }).add(conditionalMarks).add({pattern: 'gamma', mark: undefined})
 equal(ig10.checkIgnore('alpha').rule?.mark, '1', 'explicit mark preserved')
 equal(ig10.checkIgnore('beta').rule?.mark, undefined, 'undefined mark preserved')
@@ -185,4 +191,6 @@ function assertTypeBoundaries (custom: CustomIgnore, rich: readonly RichPattern[
   ignore().add([['nested']])
   // @ts-expect-error unknown excess property on inline object literal in array
   ignore().add([{pattern: 'a', mark: '1', unknownProp: true}])
+  // @ts-expect-error include resolves patterns synchronously
+  ignore({include: async () => '*.log'})
 }
