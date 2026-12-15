@@ -19,6 +19,7 @@ const REGEX_ANCHORED_GLOBSTAR = /^\/\*{2,}$/
 const REGEX_REPLACE_LEADING_EXCAPED_EXCLAMATION = /^\\!/
 const REGEX_REPLACE_LEADING_EXCAPED_HASH = /^\\#/
 const REGEX_SPLITALL_CRLF = /\r?\n/g
+const REGEX_INCLUDE = /^#!include:([^\r\n]+)(?:\r?\n)*\r?$/
 
 // Invalid:
 // - /foo,
@@ -1226,7 +1227,7 @@ class RuleManager {
     this._basenameCount = 0
   }
 
-  _add (pattern, index) {
+  _add (pattern, stripLineEnd, stripBOM, include) {
     // #32
     if (pattern && pattern[KEY_IGNORE]) {
       this._rules = this._rules.concat(pattern._rules._rules)
@@ -1240,13 +1241,27 @@ class RuleManager {
       ? pattern
       : pattern.pattern
 
+    if (include && isString(raw)) {
+      const line = stripBOM && raw[0] === BOM ? raw.slice(1) : raw
+      const match = REGEX_INCLUDE.exec(line)
+      if (match) {
+        const contents = include(match[1])
+        if (isString(contents)) {
+          const fileBOM = contents[0] === BOM
+          splitPattern(contents).forEach((entry, index) =>
+            this._add(entry, false, fileBOM && !index))
+        }
+        return
+      }
+    }
+
     const rule = checkPattern(raw)
       && createRule(
         raw,
         isStr ? UNDEFINED : pattern.mark,
         this._ignoreCase,
-        !this._split,
-        this._stripBOM && !index
+        stripLineEnd,
+        stripBOM
       )
 
     if (rule) {
@@ -1262,23 +1277,29 @@ class RuleManager {
     }
   }
 
-  // @param {Array<string> | string | Ignore} pattern
-  add (pattern) {
+  addPatterns (pattern, include) {
+    const split = isString(pattern)
+    const stripBOM = !split || pattern[0] === BOM
     this._added = false
-    this._split = isString(pattern)
-    this._stripBOM = !this._split || pattern[0] === BOM
-
-    makeArray(
-      this._split
-        ? splitPattern(pattern)
-        : pattern
-    ).forEach(this._add, this)
-
-    if (this._added) {
-      this._literalRules = UNDEFINED
-    }
-
+    makeArray(split ? splitPattern(pattern) : pattern)
+    .forEach((entry, index) => this._add(entry, !split, stripBOM && !index, include))
     return this._added
+  }
+
+  // @param {Array<string> | string | Ignore} pattern
+  add (pattern, include) {
+    // Stage the whole add when a callback can throw. Each included file appends
+    // directly to this batch, without copying the rules accumulated so far.
+    const batch = include ? new RuleManager(this._ignoreCase) : this
+    if (!batch.addPatterns(pattern, include)) {
+      return false
+    }
+    if (include) {
+      batch._rules.forEach(rule => this._rules.push(rule))
+      this._basenameCount += batch._basenameCount
+    }
+    this._literalRules = UNDEFINED
+    return true
   }
 
   // Match the literal 'abc/' for `checkIgnore`, last rule wins. Only a rule
@@ -1461,11 +1482,13 @@ class Ignore {
   constructor ({
     ignorecase = true,
     ignoreCase = ignorecase,
-    allowRelativePaths = false
+    allowRelativePaths = false,
+    include
   } = {}) {
     define(this, KEY_IGNORE, true)
 
     this._rules = new RuleManager(ignoreCase)
+    this._include = include
     this._strictPathCheck = !allowRelativePaths
     this._initCache()
   }
@@ -1479,7 +1502,7 @@ class Ignore {
   }
 
   add (pattern) {
-    if (this._rules.add(pattern)) {
+    if (this._rules.add(pattern, this._include)) {
       // Some rules have just added to the ignore,
       //   making the behavior changed,
       //   so we need to re-initialize the result cache
