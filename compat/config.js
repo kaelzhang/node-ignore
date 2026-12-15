@@ -12,8 +12,9 @@
 //   change -- that version's suite will fail against the new code, and you
 //   drop it from this list: the promise to it is what you are ending.
 //
-// The latest tag is always checked, listed here or not, so an accidental
-//   break of the release dependents actually run can never slip through.
+// The gate also checks the highest stable tag in the candidate's major at
+//   or below its version, excluding tags that point to HEAD. If none match,
+//   only the versions listed here are checked.
 module.exports = [
   '7.0.6'
 ]
