@@ -901,6 +901,9 @@ const makeRegexPrefix = pattern => {
     : replaced
 }
 
+// The source a final slash of a pattern compiles to
+const SLASH_END = '\\/$'
+
 // `checkRegex` tests a path with a trailing slash, 'abc/', the way
 //   `git check-ignore` matches that literal string once the directory itself
 //   is known not to be excluded (see `checkIgnore`): a trailing '/' of the
@@ -908,9 +911,31 @@ const makeRegexPrefix = pattern => {
 //   pattern whose last segment is a pending wildcard can match what is left
 //   after the final slash -- 'abc/*' and 'abc/**' match 'abc/', and 'abc/**'
 //   also matches 'abc/d/' (#77, #169).
+//
+// The two exceptions: git drops one trailing slash and no more, so what is
+//   left can still match the literal path without a wildcard: 'abc//'
+//   leaves 'abc/', which has a slash of its own and matches 'abc/' as a
+//   whole path, and '/' leaves nothing, which matches every empty basename.
 const checkSourceOf = (body, prefix) => {
   if (body[body.length - 1] === SLASH) {
-    prefix = makeRegexPrefix(body.slice(0, - 1))
+    const rest = body.slice(0, - 1)
+
+    if (!rest) {
+      return SLASH_END
+    }
+
+    if (rest[rest.length - 1] === SLASH) {
+      // The source of 'abc//' ends in the '\/$' of its final slash. Taking
+      //   that slash out leaves the source of 'abc/' as a path, anchored as
+      //   the whole pattern is. The one other ending is the `NEVER_MATCH` of
+      //   a bracket expression git gives up on, unterminated or naming an
+      //   unknown class, which makes the whole pattern match nothing.
+      return prefix.endsWith(SLASH_END)
+        ? `${prefix.slice(0, - SLASH_END.length)}$`
+        : NEVER_MATCH
+    }
+
+    prefix = makeRegexPrefix(rest)
   }
 
   const head = prefix.slice(0, - 1)
@@ -1282,15 +1307,18 @@ class RuleManager {
   }
 
   // Match the literal 'abc/' for `checkIgnore`, last rule wins. Only a rule
-  //   ending in a wildcard can match it (see `checkSourceOf`), so the rest
-  //   are left out once, rather than tested or compiled for every path.
+  //   that, without its trailing slash, ends in a wildcard or a slash, or is
+  //   empty, can match it (see `checkSourceOf`), so the rest are left out
+  //   once, rather than tested or compiled for every path.
   testLiteral (path) {
     const rules = this._literalRules || (
-      this._literalRules = this._rules.filter(
-        ({body}) => body[body.length - (
+      this._literalRules = this._rules.filter(({body}) => {
+        const last = body[body.length - (
           body[body.length - 1] === SLASH ? 2 : 1
-        )] === '*'
-      )
+        )]
+
+        return last === '*' || last === SLASH || last === UNDEFINED
+      })
     )
 
     let ignored = false
