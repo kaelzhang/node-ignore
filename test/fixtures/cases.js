@@ -1821,6 +1821,81 @@ const cases = [
   ],
 
   [
+    // git drops one trailing slash, which leaves 'abc/': a path with a slash
+    //   of its own, anchored like any other
+    'checkIgnore: "abc//" matches "abc/" itself',
+    [
+      'abc//'
+    ],
+    {
+      'abc/': 1,
+      'abc/sub/': 0,
+      'x/abc/': 0
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+
+  [
+    'checkIgnore: "**//" matches every "dir/"',
+    [
+      '**//'
+    ],
+    {
+      'abc/': 1,
+      'abc/sub/': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+
+  [
+    // Without its trailing slash, '/' is empty, which matches the empty
+    //   basename of every 'dir/'
+    'checkIgnore: a lone "/" matches every "dir/"',
+    [
+      '/'
+    ],
+    {
+      'abc/': 1,
+      'abc/sub/': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+
+  [
+    'checkIgnore: an unterminated "[" before "//" matches nothing',
+    [
+      'abc[//'
+    ],
+    {
+      'abc/': 0,
+      'abc[/': 0
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+
+  [
+    'checkIgnore: a negated "abc//" re-includes "abc/"',
+    [
+      'abc/**',
+      '!abc//'
+    ],
+    {
+      'abc/': 0
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+
+  [
     'A slash followed by two consecutive asterisks then a slash matches zero or more directories',
     [
       'a/**/b'
