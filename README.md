@@ -96,7 +96,7 @@ ig.filter(['.abc\\a.js', '.abc\\d\\e.js'])
   - Handle trailing whitespaces:
     - `'a '`(one space) should not match `'a  '`(two spaces).
     - `'a \ '` matches `'a  '`
-  - All test cases are verified with the result of `git check-ignore`.
+  - All test cases are verified with the result of `git check-ignore` (requires `git` >= 2.52).
 
 # Methods
 
@@ -494,25 +494,20 @@ code runs against a real repository, pass the value of the repository's
 `git` reads a run of two or more asterisks as a globstar whenever the run
 fills a path segment: it starts the pattern or follows a `/`, and it ends
 the pattern or comes before a `/`. `ignore` does the same, so `***/foo`,
-`a/***` and `a/***/b` behave exactly as `**/foo`, `a/**` and `a/**/b`.
+`a/***` and `a/***/b` behave exactly as `**/foo`, `a/**` and `a/**/b`. A run
+right after a literal prefix, such as `a**/b`, is treated as regular
+asterisks per gitignore(5), which `git` also does since 2.52.
 
-`git` takes two more cases as a globstar, and `ignore` does not:
-
-- **A run right after a literal prefix**, as in `a**/b` or `a***/b`. Before
-  matching, `git` strips the part of a pattern that holds no wildcard, and
-  the run then starts what is left. gitignore(5) lists the positions where
-  `**` is special and calls every other run "regular asterisks", which is
-  what `ignore` does here.
-- **A run next to an escaped slash**, as in `**\/b` or `x\/**/b`.
+`git` takes one more case as a globstar, and `ignore` does not: a run next to
+an escaped slash, as in `**\/b` or `x\/**/b`.
 
 ```js
-ignore().add('a**/b').ignores('axy/z/b')   // false;  git: true
 ignore().add('**\\/b').ignores('x/y/b')    // false;  git: true
 ignore().add('x\\/**/b').ignores('x/y/z/b') // false;  git: true
 ```
 
-To get a globstar in either case, give the run a segment of its own, such as
-`a*/**/b`.
+To get a globstar here, give the run a segment of its own, such as `**/b` or
+`x/**/b`.
 
 ### `checkIgnore()` and a directory passed with a trailing slash
 

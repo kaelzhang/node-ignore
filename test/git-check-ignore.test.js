@@ -239,43 +239,103 @@ const verbose = (ig, p) => {
     : UNDEFINED
 }
 
-checkEnv('IGNORE_ONLY_FIXTURES') && cases(({
-  description,
-  patterns,
-  skip_test_fixture,
-  paths,
-  expect_result
-}) => {
-  if (
-    // In some platform, the behavior of git command about trailing spaces
-    // is not implemented as documented, so skip testing
-    skip_test_fixture
-    // Tired to handle test cases for test cases for windows
-    || IS_WINDOWS
-    // `git check-ignore` could only handles non-empty filenames
-    || !paths.some(Boolean)
-  ) {
-    return
+const MIN_GIT_VERSION = [2, 52, 0]
+
+const parseGitVersion = output => {
+  const match = /^git version (\d+)\.(\d+)(?:\.(\d+))?(?:[.\s-]|$)/.exec(
+    String(output || '').trim()
+  )
+
+  if (!match) {
+    return null
   }
 
-  test(`test for test:    ${description}`, t => {
-    const reported = getNativeGitIgnoreResults(patterns, paths)
+  return [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3] || 0)
+  ]
+}
 
-    expect_result(t, notIgnored(reported).sort())
+const isVersionAtLeast = (version, min) => {
+  for (let i = 0; i < min.length; i ++) {
+    if (version[i] !== min[i]) {
+      return version[i] > min[i]
+    }
+  }
 
-    const ig = addLines(patterns)
+  return true
+}
 
-    paths.forEach(p => {
-      t.equal(
-        verbose(ig, p),
-        reported[p],
-        `path: ${displayPath(p)}: the same line as git check-ignore -v`
-      )
+const checkGitVersion = () => {
+  const out = spawn('git', ['--version'])
+  const raw = out.stdout ? out.stdout.toString().trim() : ''
+  const version = !out.error && out.status === 0
+    ? parseGitVersion(raw)
+    : null
+
+  if (!version) {
+    return `Unable to parse \`git --version\` output (${JSON.stringify(raw)}). `
+      + 'git >= 2.52 is required to run git check-ignore comparison tests '
+      + '(git 2.52 fixed `**` matching right after a literal prefix in commit 1940a02dc1). '
+      + 'Please upgrade git.'
+  }
+
+  if (!isVersionAtLeast(version, MIN_GIT_VERSION)) {
+    return `Found ${raw}, but git >= 2.52 is required to run git check-ignore comparison tests `
+      + '(git 2.52 fixed `**` matching right after a literal prefix in commit 1940a02dc1). '
+      + 'Please upgrade git.'
+  }
+
+  return null
+}
+
+if (!IS_WINDOWS && checkEnv('IGNORE_ONLY_FIXTURES')) {
+  const gitVersionError = checkGitVersion()
+
+  if (gitVersionError) {
+    test('git version >= 2.52', t => {
+      t.fail(gitVersionError)
+      t.end()
     })
+  } else {
+    cases(({
+      description,
+      patterns,
+      skip_test_fixture,
+      paths,
+      expect_result
+    }) => {
+      if (
+        // In some platform, the behavior of git command about trailing spaces
+        // is not implemented as documented, so skip testing
+        skip_test_fixture
+        // `git check-ignore` could only handles non-empty filenames
+        || !paths.some(Boolean)
+      ) {
+        return
+      }
 
-    t.end()
-  })
-})
+      test(`test for test:    ${description}`, t => {
+        const reported = getNativeGitIgnoreResults(patterns, paths)
+
+        expect_result(t, notIgnored(reported).sort())
+
+        const ig = addLines(patterns)
+
+        paths.forEach(p => {
+          t.equal(
+            verbose(ig, p),
+            reported[p],
+            `path: ${displayPath(p)}: the same line as git check-ignore -v`
+          )
+        })
+
+        t.end()
+      })
+    })
+  }
+}
 
 test(`dummy test for windows`, t => {
   t.pass()

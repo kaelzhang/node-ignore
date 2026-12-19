@@ -1320,6 +1320,29 @@ const cases = [
     }
   ],
   [
+    '#155: a run of asterisks right after a literal prefix is regular asterisks (git >= 2.52)',
+    [
+      'foo**/bar'
+    ],
+    {
+      'foobar': 0,
+      'foo/bar': 1,
+      'fooxx/bar': 1,
+      'foo/x/bar': 0
+    }
+  ],
+  [
+    '#155: a**/b treats the asterisk run after a literal prefix as regular asterisks (git >= 2.52)',
+    [
+      'a**/b'
+    ],
+    {
+      'axy/z/b': 0,
+      'axy/b': 1,
+      'a/b': 1
+    }
+  ],
+  [
     'Trailing spaces are ignored unless they are quoted with backslash ("\\")',
     [
       'abc\\  ', // only one space left -> (abc )
@@ -2428,6 +2451,25 @@ if (!SHOULD_TEST_WINDOWS) {
         'qux/\\ ': 1,
         'qux/\\': 0,
         'foo/qux/\\ ': 0
+      }
+    ],
+    [
+      '#155: an escaped backslash followed by a wildcard matches a backslash path',
+      [
+        '\\\\*'
+      ],
+      {
+        '\\\\': 1
+      }
+    ],
+    [
+      '#155: an escaped asterisk matches a literal asterisk, not a backslash',
+      [
+        '\\*'
+      ],
+      {
+        '\\': 0,
+        '*': 1
       }
     ],
     [
