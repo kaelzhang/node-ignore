@@ -14,8 +14,9 @@ const ESCAPE = '\\'
 //   expression, so a literal one has to be escaped before it is emitted.
 const REGEX_LITERAL_SPECIAL = /[.*+?()[\]{}^$|\\/]/
 const BOM = '\uFEFF'
-// A run of two or more asterisks is a globstar (#175)
-const REGEX_ANCHORED_GLOBSTAR = /^\/\*{2,}$/
+// A run of two or more asterisks is a globstar (#175), and a chain of
+//   globstar-only segments (`/**`, `**/**`, `/**/**`) matches every path too.
+const REGEX_ANCHORED_GLOBSTAR = /^\/?\*{2,}(?:\/\*{2,})*$/
 const REGEX_REPLACE_LEADING_EXCAPED_EXCLAMATION = /^\\!/
 const REGEX_REPLACE_LEADING_EXCAPED_HASH = /^\\#/
 const REGEX_SPLITALL_CRLF = /\r?\n/g
@@ -370,6 +371,8 @@ const DIRECT = null
 //   one at the very end.
 const REGEX_INNER_SLASH = /\/(?!$)/
 const WILDCARD = '[^\\/]*'
+const INNER_GLOBSTAR = '(?:\\/[^\\/]+)*'
+const TRAILING_GLOBSTAR_DIR = '(?:\\/[^\\/]+)+'
 
 // > If the pattern ends with a slash,
 // > it is removed for the purpose of the following description,
@@ -430,6 +433,15 @@ const REPLACERS = [
     /(^|\/)\*{3,}(?=\/|$)/g,
     (_, start) => `${start}**`,
     '*'
+  ],
+
+  // Adjacent globstar segments (`/**/**/`, `**/**`, `a/**/**`) match the
+  //   same paths as one, and folding them here ensures any two globstars
+  //   below have at least one non-empty path segment between them.
+  [
+    /(^|\/)(?:\*\*\/)+(?=\*\*(?:\/|$))/g,
+    (_, start) => start,
+    '**/'
   ],
 
   // Escape metacharacters
@@ -546,14 +558,14 @@ const REPLACERS = [
       // >   folder itself, so it requires at least one directory segment.
       // 'a/**/' matches 'a/b/', 'a/x/y/' but not 'a/'
       ? str.slice(index + 6) === '\\/'
-        ? '(?:\\/[^\\/]+)+'
+        ? TRAILING_GLOBSTAR_DIR
 
         // case: /**/
         // > A slash followed by two consecutive asterisks then a slash matches
         // >   zero or more directories.
         // > For example, "a/**/b" matches "a/b", "a/x/b", "a/x/y/b" and so on.
         // '/**/'
-        : '(?:\\/[^\\/]+)*'
+        : INNER_GLOBSTAR
 
       // case: /**
       // > A trailing `"/**"` matches everything inside.
@@ -689,11 +701,11 @@ const replaceTrailingWildcard = (_, p1) => {
 
     // '\\\/':
     // 'abc/*' does not match 'abc/'
-    ? `${p1}[^/]+`
+    ? `${p1}[^\\/]+`
 
     // 'a*' matches 'a'
     // 'a*' matches 'aa'
-    : '[^/]*'
+    : WILDCARD
 
   return `${prefix}(?=$|\\/$)`
 }
@@ -719,6 +731,10 @@ const separatorAfter = (run, at) => {
   return separator
 }
 
+const isGlobstar = boundary =>
+  boundary === INNER_GLOBSTAR
+  || boundary === TRAILING_GLOBSTAR_DIR
+
 // Where a run of non-slash wildcards is split by fixed pieces --
 //   `[^/]*ab[^/]*cd...` -- the engine has many equivalent ways to lay the
 //   input across the wildcards, and on input that does not match it works
@@ -739,11 +755,22 @@ const separatorAfter = (run, at) => {
 //   place it can sit, and whatever is left over goes to the wildcards that
 //   follow.
 //
+// The same holds one level up across path segments (`WM_ABORT_TO_STARSTAR` in
+//   git's `wildmatch.c`): between any two quantified globstars stands a block
+//   of a fixed number of segments, so placing that block at the first segment
+//   boundary where it fits leaves the longest remaining suffix for the
+//   globstars after it. Every quantified globstar except the last is pinned to
+//   stop at that boundary (a trailing `/**` compiles to a quantifier-free
+//   `\/[\s\S]` check, so it needs no pin of its own).
+//
 // The source is read one token at a time -- a wildcard, a single-character
 //   piece (a literal, an escape, a class), or a parenthesised group or anchor
-//   that ends the run -- so only a genuine wildcard is touched.
+//   that ends the run -- so only a genuine wildcard or globstar is touched.
 const pinWildcards = source => {
-  if (source.indexOf(WILDCARD) < 0) {
+  if (
+    source.indexOf(WILDCARD) < 0
+    && source.indexOf(INNER_GLOBSTAR) < 0
+  ) {
     return source
   }
 
@@ -755,7 +782,10 @@ const pinWildcards = source => {
     const char = source[index]
 
     if (source.startsWith(WILDCARD, index)) {
-      tokens.push({wildcard: true})
+      if (!tokens[tokens.length - 1].wildcard) {
+        tokens.push({wildcard: true})
+      }
+
       index += WILDCARD.length
     } else if (char === '[') {
       let end = index + 1
@@ -811,10 +841,12 @@ const pinWildcards = source => {
     }
   }
 
-  let out = EMPTY
+  const parts = []
+  const globstars = []
   let run = []
 
   const flush = () => {
+    let piece = EMPTY
     let lastWildcard
 
     run.forEach((token, at) => {
@@ -825,34 +857,52 @@ const pinWildcards = source => {
 
     run.forEach((token, at) => {
       if (!token.wildcard) {
-        out += token.single
+        piece += token.single
         return
       }
 
       // Every wildcard but the last is pinned to the whole piece that
       //   follows it, for the reason set out above this function. The last
       //   one stays as it is and takes up the rest.
-      out += at === lastWildcard
+      piece += at === lastWildcard
         ? WILDCARD
         : `(?:(?!${separatorAfter(run, at)})[^\\/])*`
     })
+
+    if (piece) {
+      parts.push(piece)
+    }
 
     run = []
   }
 
   tokens.forEach(token => {
-    if (token.boundary === undefined) {
+    const {boundary} = token
+
+    if (boundary === undefined) {
       run.push(token)
       return
     }
 
     flush()
-    out += token.boundary
+
+    if (isGlobstar(boundary)) {
+      globstars.push(parts.length)
+    }
+
+    parts.push(boundary)
   })
 
   flush()
 
-  return out
+  for (let i = 0; i < globstars.length - 1; i ++) {
+    const at = globstars[i]
+    const block = parts.slice(at + 1, globstars[i + 1]).join(EMPTY)
+
+    parts[at] = `(?:(?!${block}(?=\\/|$))\\/[^\\/]+)*`
+  }
+
+  return parts.join(EMPTY)
 }
 
 // @param {pattern}

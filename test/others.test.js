@@ -387,6 +387,44 @@ _test('a wildcard-heavy pattern matches in linear time', t => {
   t.end()
 })
 
+_test('a globstar-heavy pattern matches in linear time', t => {
+  const path = `a${'/a'.repeat(35)}`
+  const checks = [
+    () => ignore().add(`a${'/**/a'.repeat(8)}/**/b`).ignores(path),
+    () => ignore().add(`${'**/a/**'.repeat(7)}b`).ignores(`${'a/'.repeat(35)}c`),
+    () => ignore().add(`a${'/**'.repeat(10)}/b`).ignores(path),
+    () => ignore().add('**/a/**/').ignores(`${'x/'.repeat(120)}a`),
+    () => ignore().add(`a${'/**/a'.repeat(8)}/**/b/*`).checkIgnore(`${path}/`).ignored
+  ]
+
+  checks.forEach((run, index) => {
+    const started = process.hrtime.bigint()
+    const ignored = run()
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6
+
+    t.equal(ignored, false)
+    t.ok(elapsedMs < 500, `case ${index} matched in ${elapsedMs.toFixed(1)}ms`)
+  })
+
+  const lax = ignore({allowRelativePaths: true}).add('**/a/**/b')
+  t.equal(lax.ignores('/a/b'), true)
+  t.equal(lax.ignores('x//a/b'), true)
+  t.equal(
+    ignore({
+      ignorecase: false,
+      allowRelativePaths: true
+    }).add(['***/a*/***/a', '!/a*/']).ignores('a//ab/a'),
+    true
+  )
+  t.equal(
+    ignore({allowRelativePaths: true}).add('**/a/**/b/*').checkIgnore('/a/b/').ignored,
+    true
+  )
+  t.equal(ignore().add('**')._rules._rules[0].regex.source.indexOf('(?!)'), - 1)
+
+  t.end()
+})
+
 _test('a CRLF string keeps rule.pattern free of the line-ending CR (#176)', t => {
   const ig = ignore().add('foo\r\nbar \r\na\r\r\nd\r')
 

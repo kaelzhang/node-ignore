@@ -1343,6 +1343,139 @@ const cases = [
     }
   ],
   [
+    'chained and adjacent globstars across multi-segment blocks',
+    [
+      'a/**/b/c/**/d',
+      'x/**/**/a/a/**/b',
+      '**/p/**/q/**',
+      '**/r/**/',
+      's/**/r/**/'
+    ],
+    {
+      'a/b/c/d': 1,
+      'a/b/x/b/c/y/d': 1,
+      'a/b/x/b/y/d': 0,
+      'x/a/a/b': 1,
+      'x/a/a/a/b': 1,
+      'x/a/b': 0,
+      'p/q': 0,
+      'pp/p/y/q/z': 1,
+      'pp/pq/q/z': 0,
+      'r/file': 0,
+      'r/sub/file': 1,
+      'z/r/file': 0,
+      'z/r/sub/file': 1,
+      's/r/file': 0,
+      's/r/sub/file': 1,
+      's/z/r/file': 0,
+      's/z/r/sub/file': 1
+    }
+  ],
+  [
+    'adjacent root globstars with re-included directory',
+    [
+      '**/**',
+      '!a/'
+    ],
+    {
+      'a/file': 1,
+      'x/y': 1
+    }
+  ],
+  [
+    'adjacent root globstars with re-included directory (checkIgnore)',
+    [
+      '**/**',
+      '!a/'
+    ],
+    {
+      'a/': 1,
+      'a/file': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+  [
+    'anchored adjacent root globstars with re-included directory',
+    [
+      '/**/**',
+      '!a/'
+    ],
+    {
+      'a/file': 1,
+      'x/y': 1
+    }
+  ],
+  [
+    'anchored adjacent root globstars with re-included directory (checkIgnore)',
+    [
+      '/**/**',
+      '!a/'
+    ],
+    {
+      'a/': 1,
+      'a/file': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+  [
+    'adjacent directory-only root globstars with re-included directory',
+    [
+      '**/**/',
+      '!a/'
+    ],
+    {
+      'a/file': 0,
+      'a/dir/': 1,
+      'a/dir/c': 1
+    }
+  ],
+  [
+    'adjacent directory-only root globstars with re-included directory (checkIgnore)',
+    [
+      '**/**/',
+      '!a/'
+    ],
+    {
+      'a/': 1,
+      'a/file': 0,
+      'a/dir/': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+  [
+    'anchored adjacent directory-only root globstars with re-included directory',
+    [
+      '/**/**/',
+      '!a/'
+    ],
+    {
+      'a/file': 0,
+      'a/dir/': 1,
+      'a/dir/c': 1
+    }
+  ],
+  [
+    'anchored adjacent directory-only root globstars with re-included directory (checkIgnore)',
+    [
+      '/**/**/',
+      '!a/'
+    ],
+    {
+      'a/': 1,
+      'a/file': 0,
+      'a/dir/': 1
+    },
+    false,
+    false,
+    ['checkIgnore']
+  ],
+  [
     'Trailing spaces are ignored unless they are quoted with backslash ("\\")',
     [
       'abc\\  ', // only one space left -> (abc )
