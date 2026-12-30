@@ -446,6 +446,23 @@ _test('a globstar-heavy pattern matches in linear time', t => {
   t.end()
 })
 
+_test('a deeply nested path walks its ancestors', t => {
+  const prefix = 'a/'.repeat(8000)
+  const ig = ignore().add(['node_modules', '*.log', 'blocked', '!**/keep.log'])
+
+  t.equal(ig.ignores(`${prefix}readme.md`), false)
+  t.equal(ig.ignores(`${prefix}app.log`), true)
+  t.equal(ig.test(`${prefix}keep.log`).unignored, true)
+  t.equal(ig.checkIgnore(`${prefix}dir/`).ignored, false)
+  t.same(ig.filter([`${prefix}blocked/app.txt`, `${prefix}ok.txt`]), [`${prefix}ok.txt`])
+
+  const blockedIg = ignore().add(['a/a/a/stop', '!**/keep.txt'])
+  t.equal(blockedIg.ignores(`${prefix}stop/sub/keep.txt`), false)
+  t.equal(blockedIg.ignores(`a/a/a/stop/${'x/'.repeat(8000)}keep.txt`), true)
+
+  t.end()
+})
+
 _test('a CRLF string keeps rule.pattern free of the line-ending CR (#176)', t => {
   const ig = ignore().add('foo\r\nbar \r\na\r\r\nd\r')
 

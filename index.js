@@ -1476,6 +1476,11 @@ checkPath.convert = p => p
 const convertPath = target =>
   isString(target) && checkPath.convert(target)
 
+// Shared scratch stack for `_t`, which is synchronous and non-reentrant:
+//   walking ancestors in a loop keeps deep paths off the JavaScript call
+//   stack without allocating an array on every uncached lookup.
+const ANCESTORS = []
+
 
 class Ignore {
   constructor ({
@@ -1574,12 +1579,29 @@ class Ignore {
       return cached
     }
 
-    const parentPath = parentOf(path)
+    let parentPath = parentOf(path)
+    let parent
+    let depth = 0
 
-    // If the path contains a parent directory, check the parent first
-    const parent = parentPath
-      ? this._t(parentPath, cache)
-      : UNDEFINED
+    while (parentPath) {
+      parent = cache[parentPath]
+
+      if (parent) {
+        break
+      }
+
+      ANCESTORS[depth ++] = parentPath
+      parentPath = parentOf(parentPath)
+    }
+
+    while (depth > 0) {
+      const ancestor = ANCESTORS[-- depth]
+      ANCESTORS[depth] = UNDEFINED
+
+      parent = cache[ancestor] = parent && parent.ignored
+        ? parent
+        : this._rules.test(ancestor, MODE_IGNORE)
+    }
 
     return cache[path] = parent && parent.ignored
       // > It is not possible to re-include a file if a parent directory of
