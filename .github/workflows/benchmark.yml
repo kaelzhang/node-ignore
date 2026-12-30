@@ -3,6 +3,9 @@ name: benchmark
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: benchmark-${{ github.sha }}
   cancel-in-progress: true
@@ -22,7 +25,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 20.x
+          node-version: 26.x
 
       - name: benchmark against the last release
         # Bash pipefail preserves the regression check's exit code through tee.
