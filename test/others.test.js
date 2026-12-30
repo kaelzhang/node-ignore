@@ -384,6 +384,27 @@ _test('a wildcard-heavy pattern matches in linear time', t => {
   t.equal(ignored, false)
   t.ok(elapsedMs < 500, `matched in ${elapsedMs.toFixed(1)}ms`)
 
+  const ranged = ignore().add(`${'*[ -z]'.repeat(10)}!`)
+  const rangedStarted = process.hrtime.bigint()
+  const rangedIgnored = ranged.ignores('a'.repeat(48))
+  const rangedDirIgnored = ignore()
+  .add(`${'*[ -z]'.repeat(10)}!/*`)
+  .checkIgnore(`${'a'.repeat(48)}/`).ignored
+  const rangedMs = Number(process.hrtime.bigint() - rangedStarted) / 1e6
+
+  t.equal(rangedIgnored, false)
+  t.equal(rangedDirIgnored, false)
+  t.ok(rangedMs < 500, `ranged matched in ${rangedMs.toFixed(1)}ms`)
+
+  const compileStarted = process.hrtime.bigint()
+  const unclosed = ignore().add(`[${'[:'.repeat(16000)}a]`)
+  const escaped = ignore().add(`${'\\['.repeat(16000)}/`)
+  t.equal(unclosed.ignores('a'), true)
+  t.equal(escaped.ignores('a'), false)
+  const compileMs = Number(process.hrtime.bigint() - compileStarted) / 1e6
+  t.ok(compileMs < 500, `compiled in ${compileMs.toFixed(1)}ms`)
+  t.equal(ignore().add('*a*[').ignores('aaa'), false)
+
   t.end()
 })
 

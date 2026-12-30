@@ -1372,6 +1372,39 @@ const cases = [
     }
   ],
   [
+    'bracket ranges touching or crossing "/" never match "/"',
+    [
+      'a[.-0]b',
+      'c[/-2]d',
+      'e[--/]f',
+      'g[/]h',
+      'i[/-/]j',
+      'k[/-.]l',
+      'm[+--]n',
+      'p[[:\\][:alpha:]]q'
+    ],
+    {
+      'a.b': 1,
+      'a0b': 1,
+      'a/b': 0,
+      'c0d': 1,
+      'c2d': 1,
+      'c/d': 0,
+      'e-f': 1,
+      'e.f': 1,
+      'e/f': 0,
+      'g/h': 0,
+      'gh': 0,
+      'i/j': 0,
+      'k/l': 0,
+      'k.l': 0,
+      'm,n': 1,
+      'm/n': 0,
+      'p]q': 1,
+      'pbq': 1
+    }
+  ],
+  [
     'adjacent root globstars with re-included directory',
     [
       '**/**',

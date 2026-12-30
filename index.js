@@ -96,26 +96,42 @@ const escapeMember = char => CLASS_MEMBERS_TO_ESCAPE.indexOf(char) < 0
   ? char
   : ESCAPE + char
 
+// An empty JavaScript class can never match, which is how a pattern that git
+//   gives up on (`WM_ABORT_ALL`) is expressed here.
+const NEVER_MATCH = '[]'
+
 // > if (matched == negated || ((flags & WM_PATHNAME) && text_ch == '/'))
 // >   return WM_ABORT_TO_STARSTAR;                     (git, `wildmatch.c`)
 // A bracket expression never matches a path separator, whatever its members
-//   say, so a negated class gets `/` as one more excluded character, while a
-//   plain one -- where a literal member or a range could still let `/` in --
-//   is guarded with a lookahead, `/` being impossible to subtract from a
-//   JavaScript character class.
-const NON_SLASH = '(?!\\/)'
+//   say: a negated class gets `/` as one more excluded character, while `/`
+//   is left out of every member and split out of every range (`ASCII 47`,
+//   between `.` and `0`) so the result is always a plain character class.
+const addMember = char => char === SLASH
+  ? EMPTY
+  : escapeMember(char)
 
-const classSource = (negated, body) => {
-  if (negated) {
-    return `[^\\/${body}]`
+const rangePiece = (from, to) => from === to
+  ? escapeMember(from)
+  : `${escapeMember(from)}-${escapeMember(to)}`
+
+const addRange = (from, to) => {
+  if (from > to) {
+    return addMember(from)
   }
 
-  const source = `[${body}]`
+  if (to < SLASH || from > SLASH) {
+    return rangePiece(from, to)
+  }
 
-  return new RegExp(source).test('/')
-    ? NON_SLASH + source
-    : source
+  return (from < SLASH ? rangePiece(from, '.') : EMPTY)
+    + (SLASH < to ? rangePiece('0', to) : EMPTY)
 }
+
+const classSource = (negated, body) => negated
+  ? `[^\\/${body}]`
+  : body
+    ? `[${body}]`
+    : NEVER_MATCH
 
 // Scan the bracket expression that starts at `pattern[start] === '['`,
 //   mirroring the member loop of git's `wildmatch.c`.
@@ -133,11 +149,7 @@ const scanBracket = (pattern, start) => {
   }
 
   let body = EMPTY
-
-  // The member a `-` could start a range from, or EMPTY when the previous
-  //   member can not open one (start of the body, or a range / POSIX class
-  //   that has just closed)
-  let prev = EMPTY
+  let nextClose = 0
 
   // git scans the members with a do-while, so the first one is consumed
   //   unconditionally.  That is the whole reason a leading `]` is a member
@@ -149,44 +161,25 @@ const scanBracket = (pattern, start) => {
       return null
     }
 
+    let member = EMPTY
+
     if (char === ESCAPE) {
       // A pattern can not end on a lone backslash -- `createRule` has
       //   already thrown it away -- so there is a character to read.
-      const escaped = pattern[++ index]
-      body += escapeMember(escaped)
-      prev = escaped
-    } else if (
-      char === '-'
-      && prev
-      && index + 1 < length
-      && pattern[index + 1] !== ']'
-    ) {
-      index ++
-      let to = pattern[index]
-      if (to === ESCAPE) {
-        to = pattern[index += 1]
-      }
-      // An out-of-order range matches nothing in git but is a syntax error in
-      //   JavaScript, so it is dropped.  Its lower bound stays: git tests it
-      //   as a plain member before it ever looks at the `-`, so `[c-a]` does
-      //   match `c`.
-      if (prev <= to) {
-        body += `-${escapeMember(to)}`
-      }
-      prev = EMPTY
+      member = pattern[++ index]
     } else if (char === '[' && pattern[index + 1] === ':') {
       const nameStart = index + 2
-      let end = nameStart
-      while (end < length && pattern[end] !== ']') {
-        end ++
+
+      if (nextClose < nameStart) {
+        nextClose = pattern.indexOf(']', nameStart)
+
+        if (nextClose < 0) {
+          return null
+        }
       }
 
-      if (end === length) {
-        return null
-      }
-
-      if (end > nameStart && pattern[end - 1] === ':') {
-        const name = pattern.slice(nameStart, end - 1)
+      if (nextClose > nameStart && pattern[nextClose - 1] === ':') {
+        const name = pattern.slice(nameStart, nextClose - 1)
 
         // An unknown class name makes the whole pattern match nothing
         if (!Object.prototype.hasOwnProperty.call(POSIX_CLASSES, name)) {
@@ -194,18 +187,34 @@ const scanBracket = (pattern, start) => {
         }
 
         body += POSIX_CLASSES[name]
-        prev = EMPTY
-        index = end
+        index = nextClose
       } else {
         // No `:]` to close it, so the `[` is a plain member and scanning
         //   resumes right after it.
-        body += escapeMember('[')
-        prev = '['
-        index = nameStart - 2
+        member = '['
       }
     } else {
-      body += escapeMember(char)
-      prev = char
+      member = char
+    }
+
+    if (member !== EMPTY) {
+      // An out-of-order range matches nothing in git but is a syntax error
+      //   in JavaScript, so `addRange` keeps only its lower bound: git tests
+      //   that bound as a plain member before looking at `-`, so `[c-a]`
+      //   still matches `c`.
+      if (
+        pattern[index + 1] === '-'
+        && index + 2 < length
+        && pattern[index + 2] !== ']'
+      ) {
+        index += 2
+        const to = pattern[index] === ESCAPE
+          ? pattern[++ index]
+          : pattern[index]
+        body += addRange(member, to)
+      } else {
+        body += addMember(member)
+      }
     }
 
     index ++
@@ -218,10 +227,6 @@ const scanBracket = (pattern, start) => {
     }
   }
 }
-
-// An empty JavaScript class can never match, which is how a pattern that git
-//   gives up on (`WM_ABORT_ALL`) is expressed here.
-const NEVER_MATCH = '[]'
 
 // A NUL can appear in neither a `.gitignore` line nor a path, which makes it
 //   the one safe placeholder character.  A literal one in the pattern is
@@ -294,12 +299,11 @@ const extractBrackets = pattern => {
       //   `\1`, `\/` keep their regular-expression meaning, and would turn a
       //   `\?` into `[^\/]`.
       //
-      // Three escapes are still left for the chain: `\*` (a literal star,
+      // Two escapes are still left for the chain: `\*` (a literal star,
       //   told apart from a wildcard by `TRAILING_WILDCARD` and the wildcard
-      //   replacers), `\[` (a literal bracket, the one `[` the bracket
-      //   replacer still expects), and `\ ` (a quoted space, which one pass
-      //   below rewrites in bulk -- holding each one aside instead costs more
-      //   on a pattern built out of them).
+      //   replacers) and `\ ` (a quoted space, which one pass below rewrites
+      //   in bulk -- holding each one aside instead costs more on a pattern
+      //   built out of them).
       //
       // A quoted backslash is not among them. The chain doubles every
       //   backslash, then takes the doubling back out again, and a quoted one
@@ -314,7 +318,6 @@ const extractBrackets = pattern => {
         out += hold(NEVER_MATCH)
       } else if (
         escaped === '*'
-        || escaped === '['
         || escaped === SPACE
       ) {
         out += pattern.slice(index, index + 2)
@@ -403,20 +406,12 @@ const TRAILING_GLOBSTAR_DIR = '(?:\\/[^\\/]+)+'
 const REPLACERS = [
 
   // Replace (\ ) with ' '
-  // Only a space: an escaped tab or other whitespace is already a literal by
-  //   the time it reaches here, and a bare tab must be left as one, not turned
-  //   into a space.
-  // (\ ) -> ' '
-  // (\\ ) -> '\\ '
-  // (\\\ ) -> '\\ '
+  // Only a space: an escaped backslash, tab or other whitespace is already
+  //   held aside as a literal by `extractBrackets`, and a bare tab must be
+  //   left as one, not turned into a space.
   [
-    // A run of backslashes is taken whole, from its first one, so no match
-    //   ever starts again inside it -- `(\\+?) ` did, which made a long run
-    //   quadratic.
-    /(\\+)( ?)/g,
-    (_, run, space) => space
-      ? run.slice(0, run.length - run.length % 2) + SPACE
-      : run,
+    /\\ /g,
+    () => SPACE,
     ESCAPE + SPACE
   ],
 
@@ -603,9 +598,9 @@ const REPLACERS = [
     //   nothing before it; a literal arrives as the user's own escape, which
     //   the escaper doubled, and then the star's own -- `\\` and then `\*`.
     //   There is no third case: every backslash still reaching the chain is
-    //   one `\*`, `\[` or `\ ` carries itself, and each is followed by its
-    //   own character, so a longer run can never form. This runs while the
-    //   two are still distinct, before the unescape steps below collapse the
+    //   one `\*` or `\ ` carries itself, and each is followed by its own
+    //   character, so a longer run can never form. This runs while the two
+    //   are still distinct, before the unescape steps below collapse the
     //   literal onto the very `\*` a wildcard leaves behind.
     /(^|[^\\])((?:\\\\)*)\\\*$/,
 
@@ -627,27 +622,6 @@ const REPLACERS = [
     /\\\\\\(?=[$.|*+(){^])/g,
     () => ESCAPE,
     ESCAPE + ESCAPE
-  ],
-
-  [
-    // '\\\\' -> '\\'
-    /\\\\/g,
-    () => ESCAPE,
-    ESCAPE + ESCAPE
-  ],
-
-  [
-    // Every real bracket expression -- POSIX classes included -- has already
-    //   been held aside by `extractBrackets`, so the only `[` left in the
-    //   pattern is an escaped, literal one.
-
-    // A backslash could only stand at the end of the range if it quoted the
-    //   `]`, and `\]` is held aside long before this.
-    /\\\[([^\]/]*?)($|\])/g,
-
-    // '\\[bar]' -> '\\\\[bar]'
-    (match, range, close) => `\\[${range}${close}`,
-    '['
   ],
 
   // ending
@@ -791,10 +765,6 @@ const pinWildcards = source => {
       let end = index + 1
 
       if (source[end] === '^') {
-        end ++
-      }
-
-      if (source[end] === ']') {
         end ++
       }
 
