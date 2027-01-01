@@ -480,7 +480,26 @@ ignore().add('m[À-È]n').ignores('mÁn') // true;  git: false
 
 With `ignorecase` enabled, `git` folds case for ASCII only, while
 JavaScript's `i` flag folds Unicode — so `É.txt` ignores `é.txt` here and
-not in `git`. For ASCII paths and patterns there is no difference.
+not in `git`. ASCII letters fold the same way in both, except as described
+in [the next section](#escaped-or-bracketed-uppercase-letters).
+
+### Escaped or bracketed uppercase letters
+
+With `core.ignorecase` set to `true`, `git` never matches an uppercase
+letter that a pattern escapes or lists in a bracket expression: `\A` and
+`[AB]` match no path at all, and `[!A]` matches `a` and `A` like any other
+character.
+Ranges such as `[A-Z]`, classes such as `[[:upper:]]` and every other letter
+fold as expected. `ignore` folds these letters too:
+
+```js
+ignore().add('[AB]').ignores('a')  // true;  git: false
+ignore().add('\\A').ignores('A')   // true;  git: false
+ignore().add('[!A]').ignores('A')  // false; git: true
+```
+
+A bracket expression that lists both cases, such as `[Dd]ebug/`, behaves
+the same in both.
 
 ### `ignorecase` defaults to `true`
 
