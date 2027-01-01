@@ -113,6 +113,8 @@ declare namespace ignore {
   }
 
   interface Options {
+    /** Supplies the contents of a file referenced by a `#!include:` directive. */
+    include?: ((filename: string) => string | undefined) | undefined
     ignorecase?: boolean | undefined
     // For compatibility
     ignoreCase?: boolean | undefined
